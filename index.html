@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>All-Crypto Scanner (CoinGecko via Cloudflare)</title>
+  <title>All-Crypto Scanner (CoinGecko via Pages Function)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -18,14 +18,17 @@
         <div>
           <h1 class="text-2xl font-bold text-white">All-Crypto Scanner</h1>
           <p class="text-slate-400 text-sm">
-            This site fetches CoinGecko market data through a Cloudflare Pages Function at
-            <span class="font-mono">/api/markets</span>.
+            Uses <span class="font-mono">/api/markets</span> (Cloudflare Pages Function) to fetch CoinGecko market data.
+          </p>
+          <p class="text-slate-500 text-xs mt-1">
+            Quick test: <span class="font-mono">/api/ping</span> should return JSON.
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
+          <button id="btnPing" class="px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 font-semibold">Test /api/ping</button>
           <button id="btnStart" class="px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 font-semibold">Start</button>
           <button id="btnStop" class="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 font-semibold">Stop</button>
-          <button id="btnRefresh" class="px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 font-semibold">Refresh now</button>
+          <button id="btnRefresh" class="px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 font-semibold">Refresh</button>
         </div>
       </div>
 
@@ -34,7 +37,6 @@
           <label class="text-xs text-slate-400">Pages (250 coins/page)</label>
           <input id="pages" type="number" value="6" min="1" max="25"
                  class="w-full mt-1 px-3 py-2 rounded-lg bg-slate-800 border border-slate-700"/>
-          <div class="text-[11px] text-slate-500 mt-1">Bigger = more coins + more API calls.</div>
         </div>
 
         <div>
@@ -44,29 +46,29 @@
         </div>
 
         <div>
-          <label class="text-xs text-slate-400">Sort</label>
+          <label class="text-xs text-slate-400">Order</label>
           <select id="order" class="w-full mt-1 px-3 py-2 rounded-lg bg-slate-800 border border-slate-700">
-            <option value="volume_desc" selected>Volume (desc)</option>
-            <option value="market_cap_desc">Market cap (desc)</option>
-            <option value="market_cap_asc">Market cap (asc)</option>
+            <option value="volume_desc" selected>volume_desc</option>
+            <option value="market_cap_desc">market_cap_desc</option>
+            <option value="market_cap_asc">market_cap_asc</option>
           </select>
         </div>
 
         <div>
-          <label class="text-xs text-slate-400">Min 24h Volume (USD)</label>
+          <label class="text-xs text-slate-400">Min 24h Vol (USD)</label>
           <input id="minVol" type="number" value="50000000" min="0"
                  class="w-full mt-1 px-3 py-2 rounded-lg bg-slate-800 border border-slate-700"/>
         </div>
 
         <div>
-          <label class="text-xs text-slate-400">Min |24h Change| (%)</label>
+          <label class="text-xs text-slate-400">Min |24h %|</label>
           <input id="minChg" type="number" value="8" min="0" step="0.1"
                  class="w-full mt-1 px-3 py-2 rounded-lg bg-slate-800 border border-slate-700"/>
         </div>
 
         <div>
-          <label class="text-xs text-slate-400">Search (name/symbol)</label>
-          <input id="search" placeholder="e.g. sol, eth, doge"
+          <label class="text-xs text-slate-400">Search</label>
+          <input id="search" placeholder="sol, eth, doge…"
                  class="w-full mt-1 px-3 py-2 rounded-lg bg-slate-800 border border-slate-700"/>
         </div>
       </div>
@@ -76,27 +78,21 @@
           Status: <span id="status" class="font-semibold text-slate-200">idle</span>
         </div>
         <div class="bg-slate-800/60 border border-slate-700 rounded-lg px-3 py-2">
-          Last refresh: <span id="lastRefresh" class="font-semibold text-slate-200">-</span>
-        </div>
-        <div class="bg-slate-800/60 border border-slate-700 rounded-lg px-3 py-2">
           Coins loaded: <span id="coinCount" class="font-semibold text-slate-200">0</span>
         </div>
         <div class="bg-slate-800/60 border border-slate-700 rounded-lg px-3 py-2">
           Spikes shown: <span id="spikeCount" class="font-semibold text-slate-200">0</span>
         </div>
-      </div>
-
-      <div id="err" class="hidden text-sm text-red-300 bg-red-500/10 border border-red-500/30 rounded-lg p-3"></div>
-    </header>
-
-    <section class="bg-slate-900/50 border border-slate-800 rounded-xl p-5">
-      <div class="flex items-center justify-between mb-3">
-        <h2 class="text-xl font-bold">Spike Alerts</h2>
-        <div class="text-xs text-slate-400">
-          Data: CoinGecko → your proxy endpoint <span class="font-mono">/api/markets</span>
+        <div class="bg-slate-800/60 border border-slate-700 rounded-lg px-3 py-2">
+          Last refresh: <span id="lastRefresh" class="font-semibold text-slate-200">-</span>
         </div>
       </div>
 
+      <div id="err" class="hidden text-sm text-red-300 bg-red-500/10 border border-red-500/30 rounded-lg p-3"></div>
+      <div id="pingOut" class="hidden text-xs text-slate-200 bg-slate-800/50 border border-slate-700 rounded-lg p-3"></div>
+    </header>
+
+    <section class="bg-slate-900/50 border border-slate-800 rounded-xl p-5">
       <div class="overflow-auto border border-slate-800 rounded-lg">
         <table class="min-w-[1200px] w-full text-sm">
           <thead class="bg-slate-800/60 text-slate-200">
@@ -139,6 +135,12 @@
       box.classList.add("hidden");
     }
 
+    function showPing(msg) {
+      const box = el("pingOut");
+      box.textContent = msg;
+      box.classList.remove("hidden");
+    }
+
     function render(rows) {
       const tbody = el("tbody");
       tbody.innerHTML = "";
@@ -176,6 +178,17 @@
       el("spikeCount").textContent = String(rows.length);
     }
 
+    async function testPing() {
+      clearError();
+      try {
+        const res = await fetch("/api/ping", { cache: "no-store" });
+        const txt = await res.text();
+        showPing(`/api/ping -> HTTP ${res.status}: ${txt}`);
+      } catch (e) {
+        showError("Ping failed: " + String(e));
+      }
+    }
+
     async function refresh() {
       if (busy) return;
       busy = true;
@@ -196,12 +209,18 @@
         url.searchParams.set("vs_currency", "usd");
 
         const res = await fetch(url.toString(), { cache: "no-store" });
+        const text = await res.text();
+
+        // Helpful debug: if it returns HTML, we show a clear message
+        if (text.trim().startsWith("<!doctype") || text.trim().startsWith("<html")) {
+          throw new Error("API returned HTML (Function not active). Make sure this is a Cloudflare PAGES project and the repo has /functions/api/*.js at the root.");
+        }
+
         if (!res.ok) {
-          const text = await res.text();
           throw new Error(`Proxy error HTTP ${res.status}: ${text.slice(0, 200)}`);
         }
 
-        const coins = await res.json();
+        const coins = JSON.parse(text);
         el("coinCount").textContent = String(Array.isArray(coins) ? coins.length : 0);
 
         const spikes = (coins || []).filter(c => {
@@ -246,6 +265,7 @@
       setStatus("idle");
     }
 
+    el("btnPing").addEventListener("click", testPing);
     el("btnStart").addEventListener("click", start);
     el("btnStop").addEventListener("click", stop);
     el("btnRefresh").addEventListener("click", refresh);
