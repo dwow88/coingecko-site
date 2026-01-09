@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>All-Crypto Scanner (CoinGecko via Cloudflare)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-thumb { background: rgba(148,163,184,.35); border-radius: 999px; }
+  </style>
+</head>
+
+<body class="bg-slate-950 text-slate-100">
+  <div class="max-w-7xl mx-auto p-6 space-y-6">
+    <header class="bg-slate-900/50 border border-slate-800 rounded-xl p-5 space-y-4">
+      <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+        <div>
+          <h1 class="text-2xl font-bold text-white">All-Crypto Scanner</h1>
+          <p class="text-slate-400 text-sm">
+            This site fetches CoinGecko market data through a Cloudflare Pages Function at
+            <span class="font-mono">/api/markets</span>.
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="btnStart" class="px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 font-semibold">Start</button>
+          <button id="btnStop" class="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 font-semibold">Stop</button>
+          <button id="btnRefresh" class="px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 font-semibold">Refresh now</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-6 gap-3">
+        <div>
+          <label class="text-xs text-slate-400">Pages (250 coins/page)</label>
+          <input id="pages" type="number" value="6" min="1" max="25"
+                 class="w-full mt-1 px-3 py-2 rounded-lg bg-slate-800 border border-slate-700"/>
+          <div class="text-[11px] text-slate-500 mt-1">Bigger = more coins + more API calls.</div>
+        </div>
+
+        <div>
+          <label class="text-xs text-slate-400">Refresh seconds</label>
+          <input id="refreshSec" type="number" value="120" min="30" max="3600"
+                 class="w-full mt-1 px-3 py-2 rounded-lg bg-slate-800 border border-slate-700"/>
+        </div>
+
+        <div>
+          <label class="text-xs text-slate-400">Sort</label>
+          <select id="order" class="w-full mt-1 px-3 py-2 rounded-lg bg-slate-800 border border-slate-700">
+            <option value="volume_desc" selected>Volume (desc)</option>
+            <option value="market_cap_desc">Market cap (desc)</option>
+            <option value="market_cap_asc">Market cap (asc)</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="text-xs text-slate-400">Min 24h Volume (USD)</label>
+          <input id="minVol" type="number" value="50000000" min="0"
+                 class="w-full mt-1 px-3 py-2 rounded-lg bg-slate-800 border border-slate-700"/>
+        </div>
+
+        <div>
+          <label class="text-xs text-slate-400">Min |24h Change| (%)</label>
+          <input id="minChg" type="number" value="8" min="0" step="0.1"
+                 class="w-full mt-1 px-3 py-2 rounded-lg bg-slate-800 border border-slate-700"/>
+        </div>
+
+        <div>
+          <label class="text-xs text-slate-400">Search (name/symbol)</label>
+          <input id="search" placeholder="e.g. sol, eth, doge"
+                 class="w-full mt-1 px-3 py-2 rounded-lg bg-slate-800 border border-slate-700"/>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-3 text-sm">
+        <div class="bg-slate-800/60 border border-slate-700 rounded-lg px-3 py-2">
+          Status: <span id="status" class="font-semibold text-slate-200">idle</span>
+        </div>
+        <div class="bg-slate-800/60 border border-slate-700 rounded-lg px-3 py-2">
+          Last refresh: <span id="lastRefresh" class="font-semibold text-slate-200">-</span>
+        </div>
+        <div class="bg-slate-800/60 border border-slate-700 rounded-lg px-3 py-2">
+          Coins loaded: <span id="coinCount" class="font-semibold text-slate-200">0</span>
+        </div>
+        <div class="bg-slate-800/60 border border-slate-700 rounded-lg px-3 py-2">
+          Spikes shown: <span id="spikeCount" class="font-semibold text-slate-200">0</span>
+        </div>
+      </div>
+
+      <div id="err" class="hidden text-sm text-red-300 bg-red-500/10 border border-red-500/30 rounded-lg p-3"></div>
+    </header>
+
+    <section class="bg-slate-900/50 border border-slate-800 rounded-xl p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-xl font-bold">Spike Alerts</h2>
+        <div class="text-xs text-slate-400">
+          Data: CoinGecko → your proxy endpoint <span class="font-mono">/api/markets</span>
+        </div>
+      </div>
+
+      <div class="overflow-auto border border-slate-800 rounded-lg">
+        <table class="min-w-[1200px] w-full text-sm">
+          <thead class="bg-slate-800/60 text-slate-200">
+            <tr>
+              <th class="text-left p-3">Coin</th>
+              <th class="text-right p-3">Price</th>
+              <th class="text-right p-3">24h %</th>
+              <th class="text-right p-3">24h Vol</th>
+              <th class="text-right p-3">Mkt Cap</th>
+              <th class="text-left p-3">Flag</th>
+            </tr>
+          </thead>
+          <tbody id="tbody" class="divide-y divide-slate-800"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const el = (id) => document.getElementById(id);
+    const setStatus = (s) => el("status").textContent = s;
+
+    let timer = null;
+    let busy = false;
+
+    function fmt(n, d=2) {
+      if (!Number.isFinite(n)) return "-";
+      return n.toLocaleString(undefined, { maximumFractionDigits: d });
+    }
+    function nowTime() { return new Date().toLocaleTimeString(); }
+
+    function showError(msg) {
+      const box = el("err");
+      box.textContent = msg;
+      box.classList.remove("hidden");
+    }
+    function clearError() {
+      const box = el("err");
+      box.textContent = "";
+      box.classList.add("hidden");
+    }
+
+    function render(rows) {
+      const tbody = el("tbody");
+      tbody.innerHTML = "";
+
+      for (const c of rows.slice(0, 300)) {
+        const price = Number(c.current_price);
+        const chg = Number(c.price_change_percentage_24h);
+        const vol = Number(c.total_volume);
+        const mcap = Number(c.market_cap);
+        const flag = chg >= 0 ? "↑ momentum + volume" : "↓ dump + volume";
+
+        const tr = document.createElement("tr");
+        tr.className = "hover:bg-slate-800/40";
+        tr.innerHTML = `
+          <td class="p-3">
+            <div class="flex items-center gap-2">
+              <img src="${c.image || ""}" alt="" class="w-5 h-5 rounded-full" />
+              <div>
+                <div class="font-semibold text-white">
+                  ${c.name || "-"} <span class="text-slate-400">(${String(c.symbol || "").toUpperCase()})</span>
+                </div>
+                <div class="text-xs text-slate-500">rank #${c.market_cap_rank ?? "-"}</div>
+              </div>
+            </div>
+          </td>
+          <td class="p-3 text-right">$${fmt(price, price < 1 ? 6 : 2)}</td>
+          <td class="p-3 text-right font-semibold ${chg >= 0 ? "text-green-300" : "text-red-300"}">${fmt(chg, 2)}%</td>
+          <td class="p-3 text-right">$${fmt(vol, 0)}</td>
+          <td class="p-3 text-right">$${fmt(mcap, 0)}</td>
+          <td class="p-3 text-slate-300">${flag}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+
+      el("spikeCount").textContent = String(rows.length);
+    }
+
+    async function refresh() {
+      if (busy) return;
+      busy = true;
+
+      clearError();
+      setStatus("loading…");
+
+      const pages = Math.max(1, Math.min(25, Number(el("pages").value || 6)));
+      const order = el("order").value || "volume_desc";
+      const minVol = Math.max(0, Number(el("minVol").value || 0));
+      const minChg = Math.max(0, Number(el("minChg").value || 0));
+      const search = (el("search").value || "").trim().toLowerCase();
+
+      try {
+        const url = new URL(location.origin + "/api/markets");
+        url.searchParams.set("pages", String(pages));
+        url.searchParams.set("order", order);
+        url.searchParams.set("vs_currency", "usd");
+
+        const res = await fetch(url.toString(), { cache: "no-store" });
+        if (!res.ok) {
+          const text = await res.text();
+          throw new Error(`Proxy error HTTP ${res.status}: ${text.slice(0, 200)}`);
+        }
+
+        const coins = await res.json();
+        el("coinCount").textContent = String(Array.isArray(coins) ? coins.length : 0);
+
+        const spikes = (coins || []).filter(c => {
+          const vol = Number(c.total_volume);
+          const chg = Number(c.price_change_percentage_24h);
+          if (!Number.isFinite(vol) || !Number.isFinite(chg)) return false;
+          if (vol < minVol) return false;
+          if (Math.abs(chg) < minChg) return false;
+
+          if (search) {
+            const name = String(c.name || "").toLowerCase();
+            const sym = String(c.symbol || "").toLowerCase();
+            if (!name.includes(search) && !sym.includes(search)) return false;
+          }
+          return true;
+        });
+
+        spikes.sort((a,b) => (Number(b.total_volume)||0) - (Number(a.total_volume)||0));
+
+        render(spikes);
+        el("lastRefresh").textContent = nowTime();
+        setStatus("ready");
+      } catch (e) {
+        setStatus("error");
+        showError(String(e.message || e));
+      } finally {
+        busy = false;
+      }
+    }
+
+    function start() {
+      stop();
+      refresh();
+      const sec = Math.max(30, Math.min(3600, Number(el("refreshSec").value || 120)));
+      timer = setInterval(refresh, sec * 1000);
+      setStatus("running");
+    }
+
+    function stop() {
+      if (timer) clearInterval(timer);
+      timer = null;
+      setStatus("idle");
+    }
+
+    el("btnStart").addEventListener("click", start);
+    el("btnStop").addEventListener("click", stop);
+    el("btnRefresh").addEventListener("click", refresh);
+    setStatus("idle");
+  </script>
+</body>
+</html>
